@@ -1,0 +1,245 @@
+openapi: 3.0.3
+info:
+  title: node-orders-svc API
+  version: 1.0.0
+  description: >-
+    Polyglot Node 22/TypeScript Fastify orders microservice for the Next-Gen Distributed AIOps Platform.
+    Calls java-inventory-svc and python-ml-risk-svc with W3C traceparent + baggage propagation.
+servers:
+  - url: ./
+    description: Relative base URL compatible with Gateway API ReplacePrefixMatch
+paths:
+  /livez:
+    get:
+      operationId: getLivez
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Service and downstream dependencies are ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: One or more downstream dependencies are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      responses:
+        "200":
+          description: List of orders
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdersListResponse"
+    post:
+      operationId: createOrder
+      summary: Reserve inventory in java-inventory-svc and score risk in python-ml-risk-svc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          description: Invalid order payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Order rejected due to risk or inventory reservation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Downstream java-inventory-svc or python-ml-risk-svc failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /orders/{id}:
+    get:
+      operationId: getOrderById
+      summary: Retrieve an order by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        env:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - checks
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - degraded
+        service:
+          type: string
+        env:
+          type: string
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+    CreateOrderRequest:
+      type: object
+      required:
+        - customer_id
+        - sku
+        - quantity
+        - amount_cents
+      properties:
+        customer_id:
+          type: string
+          minLength: 1
+        sku:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
+        amount_cents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          default: USD
+    Order:
+      type: object
+      required:
+        - order_id
+        - customer_id
+        - sku
+        - quantity
+        - amount_cents
+        - currency
+        - status
+        - risk_score
+        - risk_decision
+        - links
+      properties:
+        order_id:
+          type: string
+        customer_id:
+          type: string
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        amount_cents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+        status:
+          type: string
+        reservation_id:
+          type: string
+        risk_score:
+          type: number
+        risk_decision:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        links:
+          $ref: "#/components/schemas/RelativeLinks"
+    OrdersListResponse:
+      type: object
+      required:
+        - orders
+        - count
+        - links
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Order"
+        count:
+          type: integer
+          minimum: 0
+        links:
+          $ref: "#/components/schemas/RelativeLinks"
+    RelativeLinks:
+      type: object
+      additionalProperties:
+        type: string
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        trace_id:
+          type: string

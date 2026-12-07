@@ -1,0 +1,172 @@
+openapi: 3.0.3
+info:
+  title: Python ML Risk Service API
+  version: 1.0.0
+  description: >-
+    Leaf ML risk-scoring microservice in the Next-Gen Distributed AIOps Platform
+    polyglot graph. Uses relative links for Gateway API URLRewrite compatibility.
+servers:
+  - url: "."
+    description: Relative base path for Gateway API ReplacePrefixMatch routing
+paths:
+  /livez:
+    get:
+      operationId: getLivez
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Service is ready to serve risk scoring traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /risk/score:
+    post:
+      operationId: scoreRisk
+      summary: Evaluate fraud and credit risk score for an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskScoreRequest"
+      responses:
+        "200":
+          description: Computed risk assessment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskScoreResponse"
+        "422":
+          description: Invalid risk scoring payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        env:
+          type: string
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - model_loaded
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+        service:
+          type: string
+        env:
+          type: string
+        model_loaded:
+          type: boolean
+    RiskScoreRequest:
+      type: object
+      required:
+        - order_id
+        - customer_id
+        - amount
+      properties:
+        order_id:
+          type: string
+          minLength: 1
+        customer_id:
+          type: string
+          minLength: 1
+        amount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          default: USD
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          default: 1
+        country:
+          type: string
+          default: US
+    RelativeLinks:
+      type: object
+      required:
+        - self
+        - readyz
+      properties:
+        self:
+          type: string
+        readyz:
+          type: string
+    RiskScoreResponse:
+      type: object
+      required:
+        - order_id
+        - risk_score
+        - risk_level
+        - approved
+        - model_version
+        - factors
+        - trace_id
+        - _links
+      properties:
+        order_id:
+          type: string
+        risk_score:
+          type: number
+          minimum: 0
+          maximum: 100
+        risk_level:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+        approved:
+          type: boolean
+        model_version:
+          type: string
+        factors:
+          type: array
+          items:
+            type: string
+        trace_id:
+          type: string
+        _links:
+          $ref: "#/components/schemas/RelativeLinks"
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string

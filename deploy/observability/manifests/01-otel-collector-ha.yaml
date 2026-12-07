@@ -1,0 +1,283 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: aiops-platform
+    aiops.io/profile: ha
+data:
+  config.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 768
+        spike_limit_mib: 192
+
+      # Defense-in-depth DLP redaction complementing Go Boundary #1-#4 scrubbers
+      transform/dlp:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              - replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "AIza[0-9A-Za-z\\-_]{35}", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "sk-[A-Za-z0-9\\-_]{20,}", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "AKIA[0-9A-Z]{16}", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "(?:ghp_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9\\-_]{20,})", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", "[REDACTED:PII:EMAIL]")
+              - replace_all_patterns(attributes, "value", "\\b\\d{3}-\\d{2}-\\d{4}\\b", "[REDACTED:PII:SSN]")
+              - replace_all_patterns(attributes, "value", "\\b(?:\\d[ -]*?){13,19}\\b", "[REDACTED:PII:PAN]")
+          - context: spanevent
+            statements:
+              - replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "AIza[0-9A-Za-z\\-_]{35}", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", "[REDACTED:PII:EMAIL]")
+              - replace_all_patterns(attributes, "value", "\\b\\d{3}-\\d{2}-\\d{4}\\b", "[REDACTED:PII:SSN]")
+        log_statements:
+          - context: log
+            statements:
+              - replace_pattern(body, "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "[REDACTED:SECRET]")
+              - replace_pattern(body, "AIza[0-9A-Za-z\\-_]{35}", "[REDACTED:SECRET]")
+              - replace_pattern(body, "sk-[A-Za-z0-9\\-_]{20,}", "[REDACTED:SECRET]")
+              - replace_pattern(body, "AKIA[0-9A-Z]{16}", "[REDACTED:SECRET]")
+              - replace_pattern(body, "[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", "[REDACTED:PII:EMAIL]")
+              - replace_pattern(body, "\\b\\d{3}-\\d{2}-\\d{4}\\b", "[REDACTED:PII:SSN]")
+              - replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "[REDACTED:SECRET]")
+              - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", "[REDACTED:PII:EMAIL]")
+
+      # HA Tail Sampling: keep 100% errors, 100% slow (>500ms), 100% deploy/incident, 10% baseline
+      tail_sampling:
+        decision_wait: 10s
+        num_traces: 50000
+        expected_new_traces_per_sec: 1000
+        policies:
+          - name: errors-policy
+            type: status_code
+            status_code:
+              status_codes: [ERROR]
+          - name: slow-traces-policy
+            type: latency
+            latency:
+              threshold_ms: 500
+          - name: deploy-and-incident-traces
+            type: string_attribute
+            string_attribute:
+              key: aiops.trace.kind
+              values: [deploy, incident, rollback, sync_train]
+          - name: baseline-healthy-sample
+            type: probabilistic
+            probabilistic:
+              sampling_percentage: 10
+
+      batch:
+        timeout: 2s
+        send_batch_size: 1024
+
+    connectors:
+      spanmetrics:
+        histogram:
+          explicit:
+            buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s]
+        dimensions:
+          - name: http.request.method
+          - name: http.response.status_code
+          - name: deployment.environment
+          - name: peer.service
+        metrics_flush_interval: 15s
+
+    exporters:
+      otlp/jaeger:
+        endpoint: jaeger-collector.observability.svc.cluster.local:4317
+        tls:
+          insecure: true
+
+      otlphttp/loki:
+        endpoint: http://loki.observability.svc.cluster.local:3100/otlp
+        tls:
+          insecure: true
+
+      prometheus:
+        endpoint: 0.0.0.0:8889
+        namespace: traces
+
+      prometheusremotewrite/victoriametrics:
+        endpoint: http://victoriametrics.observability.svc.cluster.local:8428/api/v1/write
+        tls:
+          insecure: true
+
+    service:
+      extensions: [health_check]
+      telemetry:
+        metrics:
+          readers:
+            - pull:
+                exporter:
+                  prometheus:
+                    host: 0.0.0.0
+                    port: 8888
+      pipelines:
+        # Compute accurate 100% RED spanmetrics BEFORE tail_sampling drops healthy traces
+        traces/spanmetrics:
+          receivers: [otlp]
+          processors: [memory_limiter, transform/dlp]
+          exporters: [spanmetrics]
+        traces/jaeger:
+          receivers: [otlp]
+          processors: [memory_limiter, transform/dlp, tail_sampling, batch]
+          exporters: [otlp/jaeger]
+        metrics:
+          receivers: [otlp, spanmetrics]
+          processors: [memory_limiter, batch]
+          exporters: [prometheus, prometheusremotewrite/victoriametrics]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, transform/dlp, batch]
+          exporters: [otlphttp/loki]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: aiops-platform
+    aiops.io/profile: ha
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-collector
+        app.kubernetes.io/part-of: aiops-platform
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8889"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: otel-collector
+                topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.120.0
+          args:
+            - "--config=/etc/otel/config.yaml"
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+              protocol: TCP
+            - name: otlp-http
+              containerPort: 4318
+              protocol: TCP
+            - name: self-metrics
+              containerPort: 8888
+              protocol: TCP
+            - name: spanmetrics
+              containerPort: 8889
+              protocol: TCP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1500m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector-config
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: otel-collector-pdb
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: aiops-platform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: aiops-platform
+spec:
+  selector:
+    app.kubernetes.io/name: otel-collector
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+    - name: self-metrics
+      port: 8888
+      targetPort: self-metrics
+    - name: spanmetrics
+      port: 8889
+      targetPort: spanmetrics

@@ -1,0 +1,22 @@
+server:
+  port: ${PORT:8081}
+
+management:
+  server:
+    port: ${ADMIN_PORT:8082}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,threaddump,info
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    tags:
+      service: ${SERVICE_NAME:java-inventory-svc}
+      env: ${APP_ENV:dev}
+
+app:
+  env: ${APP_ENV:dev}
+  service-name: ${SERVICE_NAME:java-inventory-svc}
+  openapi-spec-path: ${OPENAPI_SPEC_PATH:openapi.yaml}

@@ -1,0 +1,96 @@
+name: incident-engine CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+env:
+  SERVICE_NAME: incident-engine
+  AIOPS_BASE_DOMAIN: ${{ vars.AIOPS_BASE_DOMAIN }}
+  GOWORK: "off"
+  CGO_ENABLED: "0"
+
+jobs:
+  test-isolation-and-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run build, race tests (incl. AST isolation_test.go), lint, and contract-check
+        run: |
+          make -C services/incident-engine build
+          make -C services/incident-engine test
+          make -C services/incident-engine lint
+          make -C services/incident-engine contract-check
+
+  build-scan-sign:
+    needs: test-isolation-and-contract
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Kaniko multi-arch distroless build & push with registry cache
+        env:
+          IMAGE_REPO: gitea.${{ env.AIOPS_BASE_DOMAIN }}/admin/incident-engine
+          CACHE_REPO: gitea.${{ env.AIOPS_BASE_DOMAIN }}/aiops-cache/kaniko
+        run: |
+          set -euo pipefail
+          GIT_SHA="${GITHUB_SHA::12}"
+          for ARCH in arm64 amd64; do
+            /kaniko/executor \
+              --context=dir:///workspace \
+              --dockerfile=/workspace/services/incident-engine/Dockerfile \
+              --destination="${IMAGE_REPO}:${GIT_SHA}-${ARCH}" \
+              --custom-platform="linux/${ARCH}" \
+              --build-arg="TARGETOS=linux" \
+              --build-arg="TARGETARCH=${ARCH}" \
+              --cache=true \
+              --cache-repo="${CACHE_REPO}" \
+              --cache-ttl=168h \
+              --registry-certificate="gitea.${AIOPS_BASE_DOMAIN}=/kaniko/ssl/certs/ca.crt" \
+              --digest-file="/workspace/image-digest-${ARCH}.txt"
+          done
+          crane index append \
+            -m "${IMAGE_REPO}:${GIT_SHA}-arm64" \
+            -m "${IMAGE_REPO}:${GIT_SHA}-amd64" \
+            -t "${IMAGE_REPO}:${GIT_SHA}"
+          crane digest "${IMAGE_REPO}:${GIT_SHA}" > /workspace/image-digest.txt
+
+      - name: Trivy vulnerability scan (CRITICAL == 0)
+        run: |
+          set -euo pipefail
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/admin/incident-engine@${DIGEST}"
+          trivy image --exit-code 1 --severity CRITICAL --format json \
+            --output /workspace/trivy-report.json "${IMAGE_REF}"
+
+      - name: Syft SBOM generation (CycloneDX)
+        run: |
+          set -euo pipefail
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/admin/incident-engine@${DIGEST}"
+          syft "${IMAGE_REF}" -o cyclonedx-json=/workspace/sbom.cdx.json
+
+      - name: Cosign sign image digest & attach Trivy/SBOM attestations (gitea ns cosign-priv-key)
+        env:
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/admin/incident-engine@${DIGEST}"
+          cosign sign --yes --tlog-upload=false \
+            --key /var/run/secrets/gitea/cosign-priv-key/cosign.key \
+            "${IMAGE_REF}"
+          cosign attest --yes --tlog-upload=false \
+            --key /var/run/secrets/gitea/cosign-priv-key/cosign.key \
+            --type vuln --predicate /workspace/trivy-report.json \
+            "${IMAGE_REF}"
+          cosign attest --yes --tlog-upload=false \
+            --key /var/run/secrets/gitea/cosign-priv-key/cosign.key \
+            --type cyclonedx --predicate /workspace/sbom.cdx.json \
+            "${IMAGE_REF}"

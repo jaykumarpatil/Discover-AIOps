@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: python-ml-risk-svc
+  namespace: stage
+  labels:
+    app.kubernetes.io/name: python-ml-risk-svc
+    aiops.io/env: stage
+spec:
+  selector:
+    app.kubernetes.io/name: python-ml-risk-svc
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+    - name: admin
+      port: 8001
+      targetPort: admin

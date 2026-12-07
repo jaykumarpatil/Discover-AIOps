@@ -1,0 +1,32 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: node-orders-svc
+  language: node
+  port: 3001
+  admin_port: 3002
+  profiler_path: /debug/heap
+  profiler_source: v8_heap
+contracts:
+  openapi: openapi.yaml
+  asyncapi: ""
+  inbound_timeout_ms: 4000
+dependencies:
+  - service: java-inventory-svc
+    repo: admin/java-inventory-svc
+    timeout_ms: 800
+    max_retries: 1
+    backoff_ms: 100
+    expected_provider_p99_ms: 300
+  - service: python-ml-risk-svc
+    repo: admin/python-ml-risk-svc
+    timeout_ms: 900
+    max_retries: 1
+    backoff_ms: 100
+    expected_provider_p99_ms: 400
+migrations:
+  paths:
+    - migrations/*.sql
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 500

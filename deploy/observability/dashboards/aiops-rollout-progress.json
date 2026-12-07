@@ -1,0 +1,185 @@
+{
+  "uid": "aiops-rollout-progress",
+  "title": "AIOps Rollout & Platform Progress",
+  "description": "Gateway API Canary weights, A2A Sync Trains, DORA metrics, Dual-LLM latency & USD spend, and NATS/PostgreSQL platform health",
+  "tags": ["aiops", "rollout", "canary", "dora", "llm"],
+  "style": "dark",
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "custom",
+        "query": "dev,stage,prod",
+        "current": {
+          "selected": true,
+          "text": "prod",
+          "value": "prod"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      },
+      {
+        "name": "repo",
+        "label": "Repository",
+        "type": "custom",
+        "query": "go-gateway-svc,node-orders-svc,java-inventory-svc,python-ml-risk-svc",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Active Gateway API Canary Traffic Weight (%)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "aiops_canary_traffic_weight_percent{env=~\"$env\", repo=~\"$repo\"}",
+          "legendFormat": "{{env}} / {{repo}} ({{track}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "DORA Deployment Frequency (24h)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(aiops_deployments_total{env=~\"$env\", repo=~\"$repo\", status=\"succeeded\"}[24h]))",
+          "legendFormat": "Successful Deploys"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Change Failure Rate (%)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(aiops_rollbacks_total{env=~\"$env\", repo=~\"$repo\"}[24h])) / clamp_min(sum(increase(aiops_deployments_total{env=~\"$env\", repo=~\"$repo\"}[24h])), 1)",
+          "legendFormat": "CFR"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Daily Gemini Spend (USD)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(aiops_llm_daily_spend_usd{provider=\"gemini\"})",
+          "legendFormat": "Gemini USD"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Active A2A Sync Trains",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(aiops_sync_trains_active)",
+          "legendFormat": "Active Trains"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Dual-Provider LLM Latency P95 (LM Studio Qwen 4 vs Gemini)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, provider, model) (rate(aiops_llm_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{provider}} / {{model}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "4-Boundary DLP Redactions Rate (Secrets & PII)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (boundary, category) (rate(aiops_dlp_redactions_total[5m]))",
+          "legendFormat": "{{boundary}} / {{category}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Control-Plane & Data-Plane Pod Readiness (kube-state-metrics)",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace) (kube_pod_status_ready{namespace=~\"aiops|messaging|storage|observability\", condition=\"true\"})",
+          "legendFormat": "{{namespace}} ready pods"
+        }
+      ]
+    }
+  ]
+}

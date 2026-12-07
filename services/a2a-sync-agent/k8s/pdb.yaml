@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: a2a-sync-agent
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: a2a-sync-agent
+    app.kubernetes.io/part-of: discover-aiops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: a2a-sync-agent

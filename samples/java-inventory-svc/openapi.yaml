@@ -1,0 +1,239 @@
+openapi: 3.0.3
+info:
+  title: Java Inventory Service API
+  version: 1.0.0
+  description: >-
+    Leaf inventory and stock-reservation microservice in the Next-Gen Distributed
+    AIOps Platform polyglot graph. Uses relative links for Gateway API URLRewrite compatibility.
+servers:
+  - url: "."
+    description: Relative base path for Gateway API ReplacePrefixMatch routing
+paths:
+  /livez:
+    get:
+      operationId: getLivez
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Service is ready to serve inventory traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /inventory/{sku}:
+    get:
+      operationId: getInventoryBySku
+      summary: Retrieve current stock level for a SKU
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Inventory item found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItemResponse"
+        "404":
+          description: SKU not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /inventory/reserve:
+    post:
+      operationId: reserveInventory
+      summary: Reserve stock quantity for an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReserveRequest"
+      responses:
+        "200":
+          description: Inventory reserved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReserveResponse"
+        "400":
+          description: Invalid reservation request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: SKU not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Insufficient available stock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        env:
+          type: string
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - catalog_items
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+        service:
+          type: string
+        env:
+          type: string
+        catalog_items:
+          type: integer
+          minimum: 0
+    RelativeItemLinks:
+      type: object
+      required:
+        - self
+        - reserve
+      properties:
+        self:
+          type: string
+        reserve:
+          type: string
+    RelativeReserveLinks:
+      type: object
+      required:
+        - self
+        - item
+      properties:
+        self:
+          type: string
+        item:
+          type: string
+    InventoryItemResponse:
+      type: object
+      required:
+        - sku
+        - name
+        - available_quantity
+        - reserved_quantity
+        - unit_price
+        - currency
+        - trace_id
+        - _links
+      properties:
+        sku:
+          type: string
+        name:
+          type: string
+        available_quantity:
+          type: integer
+          minimum: 0
+        reserved_quantity:
+          type: integer
+          minimum: 0
+        unit_price:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+        trace_id:
+          type: string
+        _links:
+          $ref: "#/components/schemas/RelativeItemLinks"
+    ReserveRequest:
+      type: object
+      required:
+        - order_id
+        - sku
+        - quantity
+      properties:
+        order_id:
+          type: string
+          minLength: 1
+        sku:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
+    ReserveResponse:
+      type: object
+      required:
+        - reservation_id
+        - order_id
+        - sku
+        - quantity
+        - remaining_quantity
+        - status
+        - trace_id
+        - _links
+      properties:
+        reservation_id:
+          type: string
+        order_id:
+          type: string
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        remaining_quantity:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum:
+            - reserved
+        trace_id:
+          type: string
+        _links:
+          $ref: "#/components/schemas/RelativeReserveLinks"
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - trace_id
+      properties:
+        error:
+          type: string
+        sku:
+          type: string
+        trace_id:
+          type: string

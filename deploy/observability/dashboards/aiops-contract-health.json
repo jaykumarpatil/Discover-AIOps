@@ -1,0 +1,152 @@
+{
+  "uid": "aiops-contract-health",
+  "title": "Service-to-Service Contract Health",
+  "description": "Runtime OpenAPI schema drift (dev/stage), CDCT pass rates, timeout budget headroom, retry amplification A(P) <= 4, and A2A Sync Train status",
+  "tags": ["aiops", "contracts", "a2a", "openapi", "sync-train"],
+  "style": "dark",
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "custom",
+        "query": "dev,stage",
+        "current": {
+          "selected": true,
+          "text": "dev",
+          "value": "dev"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "custom",
+        "query": "go-gateway-svc,node-orders-svc,java-inventory-svc,python-ml-risk-svc",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Runtime OpenAPI Contract Violations (dev / stage)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (env, service, route, reason) (increase(aiops_contract_violations_total{env=~\"$env\", service=~\"$service\"}[5m]))",
+          "legendFormat": "{{env}} {{service}} {{route}} ({{reason}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "CDCT Pass Rate (%)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(aiops_cdct_checks_total{status=\"pass\", service=~\"$service\"}) / clamp_min(sum(aiops_cdct_checks_total{service=~\"$service\"}), 1)",
+          "legendFormat": "Pass Rate"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Max Path Retry Amplification A(P) (Limit <= 4)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 3 },
+              { "color": "red", "value": 4.01 }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(aiops_contract_retry_amplification_factor)",
+          "legendFormat": "Max A(P)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Blocked Breaking PRs (SYNC_TRAIN_BLOCKED)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(aiops_sync_train_blocked_prs_total[24h]))",
+          "legendFormat": "Blocked PRs"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Timeout Budget Violations (24h)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(aiops_timeout_budget_violations_total[24h]))",
+          "legendFormat": "Violations"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "A2A Sync Train State Transitions",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (state) (aiops_sync_trains_by_state)",
+          "legendFormat": "{{state}}"
+        }
+      ]
+    }
+  ]
+}

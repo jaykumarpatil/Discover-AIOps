@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: incident-engine
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: incident-engine
+    app.kubernetes.io/part-of: discover-aiops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: incident-engine

@@ -1,0 +1,32 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: go-gateway-svc
+  language: go
+  port: 8080
+  admin_port: 6060
+  profiler_path: /debug/pprof
+  profiler_source: pprof
+contracts:
+  openapi: openapi.yaml
+  asyncapi: ""
+  inbound_timeout_ms: 8000
+dependencies:
+  - service: node-orders-svc
+    repo: admin/node-orders-svc
+    timeout_ms: 2500
+    max_retries: 1
+    backoff_ms: 150
+    expected_provider_p99_ms: 500
+  - service: java-inventory-svc
+    repo: admin/java-inventory-svc
+    timeout_ms: 800
+    max_retries: 1
+    backoff_ms: 100
+    expected_provider_p99_ms: 300
+migrations:
+  paths:
+    - migrations/*.sql
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 600

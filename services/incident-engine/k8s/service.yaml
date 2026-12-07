@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: incident-engine
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: incident-engine
+    app.kubernetes.io/part-of: discover-aiops
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: incident-engine
+  ports:
+    - name: http-a2a
+      port: 8083
+      targetPort: http-a2a
+      protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP

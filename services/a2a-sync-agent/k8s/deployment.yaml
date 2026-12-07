@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: a2a-sync-agent
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: a2a-sync-agent
+    app.kubernetes.io/part-of: discover-aiops
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: a2a-sync-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: a2a-sync-agent
+        app.kubernetes.io/part-of: discover-aiops
+        app.kubernetes.io/component: control-plane
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      # ZERO Kubernetes API RBAC (01-research-and-blockers.md §4.1)
+      serviceAccountName: aiops-a2a-sync-sa
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: gitea-regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: a2a-sync-agent
+      containers:
+        - name: a2a-sync-agent
+          image: gitea.${AIOPS_BASE_DOMAIN}/admin/a2a-sync-agent:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http-a2a
+              containerPort: 8082
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: AIOPS_BASE_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-config
+                  key: base_domain
+            - name: A2A_LISTEN_ADDR
+              value: ":8082"
+            - name: METRICS_LISTEN_ADDR
+              value: ":9090"
+            - name: A2A_PUBLIC_URL
+              value: "http://a2a-sync-agent.aiops.svc.cluster.local:8082"
+            - name: NATS_URL
+              value: "nats://nats.messaging.svc.cluster.local:4222"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "otel-collector.observability.svc.cluster.local:4317"
+            - name: SSL_CERT_FILE
+              value: "/etc/ssl/aiops/ca.crt"
+            - name: GITEA_CA_CERT_FILE
+              value: "/etc/ssl/aiops/ca.crt"
+            - name: GITEA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-a2a-sync-secrets
+                  key: gitea_token
+            - name: AIOPS_INTERNAL_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-a2a-sync-secrets
+                  key: internal_bearer_token
+          volumeMounts:
+            - name: aiops-root-ca
+              mountPath: /etc/ssl/aiops
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http-a2a
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http-a2a
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: aiops-root-ca
+          configMap:
+            name: aiops-root-ca-pub
+            items:
+              - key: ca.crt
+                path: ca.crt

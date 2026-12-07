@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: adk-orchestrator
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: adk-orchestrator
+    app.kubernetes.io/part-of: discover-aiops
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: adk-orchestrator
+  ports:
+    - name: http-api
+      port: 8080
+      targetPort: http-api
+      protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP

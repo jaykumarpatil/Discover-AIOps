@@ -1,0 +1,24 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: ui-dashboard
+  language: go
+  port: 8084
+  admin_port: 8084
+  profiler_path: /metrics
+contracts:
+  openapi: ""
+  asyncapi: ""
+  inbound_timeout_ms: 10000
+dependencies:
+  - service: adk-orchestrator
+    repo: admin/adk-orchestrator
+    timeout_ms: 4000
+    max_retries: 1
+    backoff_ms: 200
+    expected_provider_p99_ms: 500
+migrations:
+  paths: []
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 300

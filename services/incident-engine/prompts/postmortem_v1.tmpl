@@ -1,0 +1,58 @@
+# Incident Postmortem: {{ .Title }}
+
+- **Template Version**: `postmortem_v1`
+- **Incident ID**: `{{ .IncidentID }}`
+- **Environment**: `{{ .Env }}`
+- **Severity**: `{{ .Severity }}`
+- **Status**: `{{ .Status }}`
+- **Detected At**: {{ .DetectedAt }}
+{{- if .ResolvedAt }}
+- **Resolved At**: {{ .ResolvedAt }}
+{{- end }}
+- **Root Cause Service**: `{{ .RootService }}` (`{{ .Owner }}/{{ .Repo }}`, runtime: `{{ .Language }}`)
+- **Fault Category**: `{{ .FaultCategory }}`
+{{- if .VictimServices }}
+- **Collapsed Victim Services**: {{ join .VictimServices ", " }}
+{{- end }}
+{{- if .CausalChain }}
+- **Causal Topology Chain**: `{{ join .CausalChain " -> " }}`
+{{- end }}
+
+## 1. Executive Summary
+{{ .Summary }}
+
+## 2. Distributed Trace Links (Cross-Trace Causality)
+- **Deploy Trace (`T1`)**: `{{ default .DeployTraceID "n/a" }}`
+- **Incident Trace (`T2`)**: `{{ default .IncidentTraceID "n/a" }}`
+- **Rollback Trace (`T3`)**: `{{ default .RollbackTraceID "pending" }}`
+
+## 3. Root Cause Analysis
+{{ .RootCauseExplanation }}
+
+{{- if .ProfilerSource }}
+## 4. Polyglot Runtime Profiler Evidence (`{{ .ProfilerSource }}`)
+- **Pod**: `{{ .ProfilerPod }}`
+- **Heap Used**: `{{ .HeapUsedBytes }}` bytes
+{{- range .TopHotspots }}
+- {{ . }}
+{{- end }}
+{{- end }}
+
+## 5. Impact & Cascade Isolation
+{{- if .VictimServices }}
+Correlated downstream alerts from {{ join .VictimServices ", " }} were automatically collapsed into this single root incident blaming `{{ .RootService }}` so healthy upstream callers were not mistakenly rolled back.
+{{- else }}
+Impact was localized to `{{ .RootService }}` in `{{ .Env }}`.
+{{- end }}
+
+## 6. Recommended Remediation & Follow-Up Actions
+{{- range .RecommendedActions }}
+- {{ . }}
+{{- end }}
+
+{{- if .RunbookReferences }}
+## 7. Runbook & Episodic Memory References
+{{- range .RunbookReferences }}
+- {{ . }}
+{{- end }}
+{{- end }}

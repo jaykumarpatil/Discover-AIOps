@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: java-inventory-svc
+  namespace: dev
+  labels:
+    app.kubernetes.io/name: java-inventory-svc
+    aiops.io/env: dev
+    aiops.io/language: java
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: java-inventory-svc
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: java-inventory-svc
+        aiops.io/env: dev
+        aiops.io/language: java
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: gitea-regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: java-inventory-svc
+          image: gitea.${AIOPS_BASE_DOMAIN}/admin/java-inventory-svc:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+            - name: admin
+              containerPort: 8082
+          env:
+            - name: APP_ENV
+              value: dev
+            - name: SERVICE_NAME
+              value: java-inventory-svc
+            - name: PORT
+              value: "8081"
+            - name: ADMIN_PORT
+              value: "8082"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability.svc.cluster.local:4317
+          envFrom:
+            - configMapRef:
+                name: app-config-java-inventory-svc
+                optional: true
+            - secretRef:
+                name: app-secrets-java-inventory-svc
+                optional: true
+          resources:
+            requests:
+              cpu: 150m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: tmp
+          emptyDir: {}

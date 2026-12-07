@@ -1,0 +1,179 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adk-orchestrator
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: adk-orchestrator
+    app.kubernetes.io/part-of: discover-aiops
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: adk-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: adk-orchestrator
+        app.kubernetes.io/part-of: discover-aiops
+        app.kubernetes.io/component: control-plane
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: aiops-orchestrator-sa
+      priorityClassName: aiops-control-plane-critical
+      imagePullSecrets:
+        - name: gitea-regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: adk-orchestrator
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: adk-orchestrator
+      containers:
+        - name: adk-orchestrator
+          image: gitea.${AIOPS_BASE_DOMAIN}/admin/adk-orchestrator:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http-api
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: AIOPS_BASE_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-config
+                  key: base_domain
+            - name: AIOPS_PROFILE
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-config
+                  key: profile
+            - name: STORE_DRIVER
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-config
+                  key: store_driver
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: METRICS_ADDR
+              value: ":9090"
+            - name: A2A_PUBLIC_URL
+              value: "http://adk-orchestrator.aiops.svc.cluster.local:8080"
+            - name: A2A_SYNC_AGENT_URL
+              value: "http://a2a-sync-agent.aiops.svc.cluster.local:8082"
+            - name: INCIDENT_ENGINE_URL
+              value: "http://incident-engine.aiops.svc.cluster.local:8083"
+            - name: NATS_URL
+              value: "nats://nats.messaging.svc.cluster.local:4222"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "otel-collector.observability.svc.cluster.local:4317"
+            - name: LMSTUDIO_BASE_URL
+              value: "http://host.docker.internal:1234/v1"
+            - name: SSL_CERT_FILE
+              value: "/etc/ssl/aiops/ca.crt"
+            - name: COSIGN_PUB_KEY_PATH
+              value: "/var/run/secrets/aiops/cosign-pub-key/cosign.pub"
+            - name: POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-orchestrator-secrets
+                  key: postgres_dsn
+                  optional: true
+            - name: GITEA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-orchestrator-secrets
+                  key: gitea_token
+            - name: GITEA_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-orchestrator-secrets
+                  key: gitea_webhook_secret
+            - name: AIOPS_OPERATOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-orchestrator-secrets
+                  key: operator_token
+            - name: AIOPS_INTERNAL_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-orchestrator-secrets
+                  key: internal_bearer_token
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-llm-secrets
+                  key: gemini_api_key
+                  optional: true
+          volumeMounts:
+            - name: aiops-root-ca
+              mountPath: /etc/ssl/aiops
+              readOnly: true
+            # PUBLIC Cosign verification key ONLY — private signing key stays isolated in gitea ns!
+            - name: cosign-pub-key
+              mountPath: /var/run/secrets/aiops/cosign-pub-key
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http-api
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http-api
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: aiops-root-ca
+          configMap:
+            name: aiops-root-ca-pub
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - name: cosign-pub-key
+          secret:
+            secretName: cosign-pub-key
+            items:
+              - key: cosign.pub
+                path: cosign.pub

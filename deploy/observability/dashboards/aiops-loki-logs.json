@@ -1,0 +1,135 @@
+{
+  "uid": "aiops-loki-logs",
+  "title": "Multi-Repo Log & Trace Explorer (Loki)",
+  "description": "DLP-scrubbed multi-repo log streams indexed strictly on low-cardinality labels {env, owner, repo, pod, container, level} with trace_id click-through to Jaeger",
+  "tags": ["aiops", "loki", "logs", "traces"],
+  "style": "dark",
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "custom",
+        "query": "dev,stage,prod,aiops",
+        "current": {
+          "selected": true,
+          "text": "dev",
+          "value": "dev"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      },
+      {
+        "name": "owner",
+        "label": "Owner",
+        "type": "textbox",
+        "query": "admin",
+        "current": {
+          "selected": true,
+          "text": "admin",
+          "value": "admin"
+        }
+      },
+      {
+        "name": "repo",
+        "label": "Repository",
+        "type": "custom",
+        "query": "go-gateway-svc,node-orders-svc,java-inventory-svc,python-ml-risk-svc,adk-orchestrator,a2a-sync-agent,incident-engine,ui-dashboard",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      },
+      {
+        "name": "pod",
+        "label": "Pod Regex",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "selected": true,
+          "text": ".*",
+          "value": ".*"
+        }
+      },
+      {
+        "name": "level",
+        "label": "Log Level",
+        "type": "custom",
+        "query": "debug,info,warn,error,fatal",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "includeAll": true,
+        "allValue": ".*"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Log Ingestion Volume by Level",
+      "gridPos": { "h": 7, "w": 16, "x": 0, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (level) (count_over_time({env=~\"$env\", owner=~\"$owner\", repo=~\"$repo\", pod=~\"$pod\", level=~\"$level\"}[1m]))",
+          "legendFormat": "{{level}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error & Fatal Lines (15m)",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(count_over_time({env=~\"$env\", owner=~\"$owner\", repo=~\"$repo\", pod=~\"$pod\", level=~\"error|fatal\"}[15m]))",
+          "legendFormat": "Errors"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Scrubbed Log Stream (Click TraceID Derived Field to Open in Jaeger)",
+      "gridPos": { "h": 16, "w": 24, "x": 0, "y": 7 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": true,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{env=~\"$env\", owner=~\"$owner\", repo=~\"$repo\", pod=~\"$pod\", level=~\"$level\"}"
+        }
+      ]
+    }
+  ]
+}

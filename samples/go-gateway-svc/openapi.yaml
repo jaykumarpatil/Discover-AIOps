@@ -1,0 +1,258 @@
+openapi: 3.0.3
+info:
+  title: go-gateway-svc API
+  version: 1.0.0
+  description: >-
+    Polyglot API gateway microservice for the Next-Gen Distributed AIOps Platform.
+    Calls node-orders-svc and java-inventory-svc with W3C traceparent + baggage propagation.
+servers:
+  - url: ./
+    description: Relative base URL compatible with Gateway API ReplacePrefixMatch
+paths:
+  /livez:
+    get:
+      operationId: getLivez
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Service and downstream dependencies are ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: One or more downstream dependencies are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /api/orders:
+    get:
+      operationId: listOrders
+      summary: List orders via node-orders-svc
+      responses:
+        "200":
+          description: Orders retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdersListResponse"
+        "502":
+          description: Downstream node-orders-svc failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/checkout:
+    post:
+      operationId: createCheckout
+      summary: Validate inventory in java-inventory-svc and create order in node-orders-svc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "201":
+          description: Checkout completed and order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutResponse"
+        "400":
+          description: Invalid checkout payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Insufficient inventory or risk rejection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Downstream service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        env:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - service
+        - env
+        - checks
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - degraded
+        service:
+          type: string
+        env:
+          type: string
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+    OrderSummary:
+      type: object
+      required:
+        - order_id
+        - customer_id
+        - sku
+        - quantity
+        - amount_cents
+        - status
+      properties:
+        order_id:
+          type: string
+        customer_id:
+          type: string
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        amount_cents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+        status:
+          type: string
+        risk_score:
+          type: number
+        risk_decision:
+          type: string
+        links:
+          $ref: "#/components/schemas/RelativeLinks"
+    OrdersListResponse:
+      type: object
+      required:
+        - orders
+        - count
+        - links
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderSummary"
+        count:
+          type: integer
+          minimum: 0
+        links:
+          $ref: "#/components/schemas/RelativeLinks"
+    CheckoutRequest:
+      type: object
+      required:
+        - customer_id
+        - sku
+        - quantity
+        - amount_cents
+      properties:
+        customer_id:
+          type: string
+          minLength: 1
+        sku:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
+        amount_cents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          default: USD
+    CheckoutResponse:
+      type: object
+      required:
+        - order_id
+        - customer_id
+        - sku
+        - quantity
+        - amount_cents
+        - status
+        - available_stock
+        - risk_decision
+        - links
+      properties:
+        order_id:
+          type: string
+        customer_id:
+          type: string
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        amount_cents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+        status:
+          type: string
+        available_stock:
+          type: integer
+          minimum: 0
+        risk_score:
+          type: number
+        risk_decision:
+          type: string
+        links:
+          $ref: "#/components/schemas/RelativeLinks"
+    RelativeLinks:
+      type: object
+      additionalProperties:
+        type: string
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        trace_id:
+          type: string

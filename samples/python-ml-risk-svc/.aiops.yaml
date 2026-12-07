@@ -1,0 +1,21 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: python-ml-risk-svc
+  language: python
+  port: 8000
+  admin_port: 8001
+  profiler_path: /debug/memory
+  profiler_source: tracemalloc
+  timeout_ms: 1000
+contracts:
+  openapi: openapi.yaml
+  asyncapi: ""
+  inbound_timeout_ms: 1000
+dependencies: []
+migrations:
+  paths:
+    - "migrations/*.sql"
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 400

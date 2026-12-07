@@ -1,0 +1,12 @@
+go 1.26.10
+
+use (
+	./pkg/events
+	./pkg/gitea-adapter
+	./pkg/k8s-deployer
+	./pkg/telemetry
+	./services/a2a-sync-agent
+	./services/adk-orchestrator
+	./services/incident-engine
+	./services/ui-dashboard
+)

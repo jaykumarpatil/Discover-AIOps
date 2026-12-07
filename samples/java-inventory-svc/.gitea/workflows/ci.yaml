@@ -1,0 +1,77 @@
+name: CI Build, Scan & Sign (java-inventory-svc)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  SERVICE_NAME: java-inventory-svc
+  AIOPS_BASE_DOMAIN: ${{ vars.AIOPS_BASE_DOMAIN }}
+
+jobs:
+  test-and-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests, Checkstyle lint, and contract checks
+        run: |
+          make test
+          make lint
+          make contract-check
+
+  build-scan-sign:
+    needs: test-and-contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build multi-arch OCI image via Kaniko with registry layer caching
+        run: |
+          IMAGE_REPO="gitea.${AIOPS_BASE_DOMAIN}/${GITHUB_REPOSITORY}"
+          /kaniko/executor \
+            --context="${GITHUB_WORKSPACE}" \
+            --dockerfile="${GITHUB_WORKSPACE}/Dockerfile" \
+            --destination="${IMAGE_REPO}:${GITHUB_SHA}" \
+            --cache=true \
+            --cache-repo="gitea.${AIOPS_BASE_DOMAIN}/aiops-cache/kaniko" \
+            --cache-ttl=168h \
+            --registry-certificate="gitea.${AIOPS_BASE_DOMAIN}=/kaniko/ssl/certs/ca.crt" \
+            --digest-file=/workspace/image-digest.txt
+
+      - name: Trivy vulnerability gate (CRITICAL == 0)
+        run: |
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/${GITHUB_REPOSITORY}@${DIGEST}"
+          trivy image \
+            --severity CRITICAL \
+            --exit-code 1 \
+            --format json \
+            --output /workspace/trivy-report.json \
+            "${IMAGE_REF}"
+
+      - name: Generate SBOM with Syft
+        run: |
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/${GITHUB_REPOSITORY}@${DIGEST}"
+          syft "${IMAGE_REF}" -o cyclonedx-json=/workspace/sbom.cdx.json
+
+      - name: Sign OCI digest and attest Trivy scan with Cosign
+        run: |
+          DIGEST="$(cat /workspace/image-digest.txt)"
+          IMAGE_REF="gitea.${AIOPS_BASE_DOMAIN}/${GITHUB_REPOSITORY}@${DIGEST}"
+          cosign sign \
+            --yes \
+            --tlog-upload=false \
+            --key /secrets/cosign/cosign.key \
+            "${IMAGE_REF}"
+          cosign attest \
+            --yes \
+            --tlog-upload=false \
+            --predicate /workspace/trivy-report.json \
+            --type vuln \
+            --key /secrets/cosign/cosign.key \
+            "${IMAGE_REF}"

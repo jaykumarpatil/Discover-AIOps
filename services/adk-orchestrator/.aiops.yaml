@@ -1,0 +1,31 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: adk-orchestrator
+  language: go
+  port: 8080
+  admin_port: 9090
+  profiler_path: /metrics
+contracts:
+  openapi: ""
+  asyncapi: ""
+  inbound_timeout_ms: 15000
+dependencies:
+  - service: a2a-sync-agent
+    repo: admin/a2a-sync-agent
+    timeout_ms: 5000
+    max_retries: 1
+    backoff_ms: 200
+    expected_provider_p99_ms: 500
+  - service: incident-engine
+    repo: admin/incident-engine
+    timeout_ms: 5000
+    max_retries: 1
+    backoff_ms: 200
+    expected_provider_p99_ms: 500
+migrations:
+  paths:
+    - "migrations/*.sql"
+  rollback_policy: hitl_required
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 500

@@ -1,0 +1,177 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiops-ui-dashboard-sa
+  namespace: aiops
+  labels:
+    app.kubernetes.io/name: ui-dashboard
+    app.kubernetes.io/part-of: discover-aiops
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui-dashboard
+  namespace: aiops
+  labels:
+    app: ui-dashboard
+    app.kubernetes.io/name: ui-dashboard
+    app.kubernetes.io/part-of: discover-aiops
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: ui-dashboard
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: ui-dashboard
+        app.kubernetes.io/name: ui-dashboard
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8084"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: aiops-ui-dashboard-sa
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: gitea-regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: ui-dashboard
+      containers:
+        - name: ui-dashboard
+          image: gitea.${AIOPS_BASE_DOMAIN}/admin/ui-dashboard:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8084
+              protocol: TCP
+          env:
+            - name: AIOPS_UI_PORT
+              value: "8084"
+            - name: AIOPS_BASE_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-platform-config
+                  key: base_domain
+                  optional: true
+            - name: AIOPS_PROFILE
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-platform-config
+                  key: profile
+                  optional: true
+            - name: AIOPS_ORCHESTRATOR_URL
+              value: "http://adk-orchestrator.aiops.svc.cluster.local:8080"
+            - name: NATS_URL
+              value: "nats://nats.messaging.svc.cluster.local:4222"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "otel-collector.observability.svc.cluster.local:4317"
+            - name: SSL_CERT_FILE
+              value: "/etc/ssl/aiops/ca.crt"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: aiops-root-ca
+              mountPath: /etc/ssl/aiops
+              readOnly: true
+      volumes:
+        - name: aiops-root-ca
+          configMap:
+            name: aiops-root-ca-pub
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui-dashboard
+  namespace: aiops
+  labels:
+    app: ui-dashboard
+    app.kubernetes.io/name: ui-dashboard
+spec:
+  type: ClusterIP
+  selector:
+    app: ui-dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ui-dashboard
+  namespace: aiops
+  labels:
+    app: ui-dashboard
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ui-dashboard
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ui-dashboard
+  namespace: aiops
+  labels:
+    app: ui-dashboard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: ui-dashboard

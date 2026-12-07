@@ -1,0 +1,18 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: a2a-sync-agent
+  language: go
+  port: 8082
+  admin_port: 9090
+  profiler_path: /metrics
+contracts:
+  openapi: ""
+  asyncapi: ""
+  inbound_timeout_ms: 15000
+dependencies: []
+migrations:
+  paths: []
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 500

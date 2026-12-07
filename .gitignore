@@ -1,0 +1,56 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Environment & local secret material (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+kubeconfig*
+
+# Rendered infrastructure manifests
+deploy/observability/build/
+deploy/storage/build/
+
+# Go build & coverage outputs
+bin/
+*.exe
+*.test
+*.out
+coverage.html
+coverage.txt
+
+# Local SQLite database files
+*.db
+*.db-wal
+*.db-shm
+
+# Node.js / TypeScript (samples/node-orders-svc)
+node_modules/
+dist/
+.vitest/
+coverage/
+
+# Java / Maven (samples/java-inventory-svc)
+target/
+*.jar
+*.war
+*.class
+
+# Python / uv (samples/python-ml-risk-svc)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.coverage

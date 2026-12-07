@@ -1,0 +1,208 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: aiops-platform
+    aiops.io/profile: ha
+data:
+  nats.conf: |
+    port: 4222
+    http_port: 8222
+    server_name: $POD_NAME
+
+    jetstream {
+      store_dir: /data/jetstream
+      max_memory_store: 512MB
+      max_file_store: 4GB
+    }
+
+    cluster {
+      name: aiops-nats-raft
+      listen: 0.0.0.0:6222
+      routes: [
+        nats://nats-0.nats-headless.messaging.svc.cluster.local:6222
+        nats://nats-1.nats-headless.messaging.svc.cluster.local:6222
+        nats://nats-2.nats-headless.messaging.svc.cluster.local:6222
+      ]
+    }
+
+    lame_duck_duration: 30s
+    lame_duck_grace_period: 10s
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: aiops-platform
+    aiops.io/profile: ha
+spec:
+  serviceName: nats-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nats
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nats
+        app.kubernetes.io/part-of: aiops-platform
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8222"
+        prometheus.io/path: "/varz"
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: nats
+                topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nats
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nats
+          image: nats:2.10.27-alpine
+          args:
+            - "--config=/etc/nats/nats.conf"
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: client
+              containerPort: 4222
+              protocol: TCP
+            - name: cluster
+              containerPort: 6222
+              protocol: TCP
+            - name: monitor
+              containerPort: 8222
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "384Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats
+              readOnly: true
+            - name: jetstream-data
+              mountPath: /data/jetstream
+      volumes:
+        - name: config
+          configMap:
+            name: nats-config
+  volumeClaimTemplates:
+    - metadata:
+        name: jetstream-data
+        labels:
+          app.kubernetes.io/name: nats
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: "${AIOPS_STORAGE_CLASS}"
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nats-pdb
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: aiops-platform
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nats
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-headless
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: aiops-platform
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: nats
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+    - name: monitor
+      port: 8222
+      targetPort: monitor
+---
+# Unified Service DNS: nats.messaging.svc.cluster.local:4222
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: messaging
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: aiops-platform
+spec:
+  selector:
+    app.kubernetes.io/name: nats
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: monitor
+      port: 8222
+      targetPort: monitor

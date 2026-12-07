@@ -1,0 +1,21 @@
+apiVersion: aiops.io/v1alpha1
+service:
+  name: java-inventory-svc
+  language: java
+  port: 8081
+  admin_port: 8082
+  profiler_path: /actuator/threaddump
+  profiler_source: actuator_threaddump
+  timeout_ms: 800
+contracts:
+  openapi: openapi.yaml
+  asyncapi: ""
+  inbound_timeout_ms: 800
+dependencies: []
+migrations:
+  paths:
+    - "migrations/*.sql"
+  rollback_policy: safe
+slo:
+  availability_target: 0.999
+  p99_latency_ms: 300
